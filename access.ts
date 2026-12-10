@@ -48,15 +48,13 @@ export function oidcAccess(
     audience: string;
     subjects?: string[];
     subjectLike?: string[];
-    anySubject?: boolean;
-    maxSessionDuration?: number;
     providerArn?: pulumi.Input<string>;
     statements?: pulumi.Input<Statement[]>;
     extraStatements?: Statement[];
   },
   base: { provider: aws.Provider; statements: pulumi.Output<Statement[]> }
 ): pulumi.Output<string> {
-  if (o.subjects === undefined && o.subjectLike === undefined && !o.anySubject) throw new Error(`${name}: set subjects or subjectLike`);
+  if (o.subjects === undefined && o.subjectLike === undefined) throw new Error(`${name}: set subjects or subjectLike`);
   const provider = base.provider;
   const statements = pulumi
     .all([o.statements ?? base.statements, o.extraStatements ?? []])
@@ -69,7 +67,7 @@ export function oidcAccess(
     name,
     {
       name: `tesser-${name}`,
-      maxSessionDuration: o.maxSessionDuration ?? 3600,
+      maxSessionDuration: 3600,
       assumeRolePolicy: pulumi.jsonStringify({
         Version: '2012-10-17',
         Statement: [
