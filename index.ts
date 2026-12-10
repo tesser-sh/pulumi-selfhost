@@ -18,7 +18,7 @@ import {
 } from './tesser-policy';
 
 const ISSUER_HOST = 'api.tesser.sh';
-const ACTUATOR_IMAGE = 'public.ecr.aws/tesser/actuator@sha256:92f25d3ad7671d05cf0d3a03d0024ef1ff0f9ee1f746bddf9dda6a722277fca2';
+const ACTUATOR_IMAGE = 'public.ecr.aws/tesser/actuator@sha256:29c60e5363a27f142d39e287ff84960c878bd2fad4a41c30d52f406bd694f895';
 const MESH_PORT = 14650;
 const LAST_MOVE_PORT = 14655;
 const HOST_MESH_PORTS = { from: 22000, to: 23999 };
