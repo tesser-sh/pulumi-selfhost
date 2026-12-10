@@ -13,7 +13,7 @@ pulumi config set tesser:orgId <org id> && pulumi config set aws:region <region>
 
 When AWS runs out of fleet hosts in one zone, the fleet launches in the next, and boxes follow it. `azIds` is append-only: a zone's subnet CIDR comes from its place in the list. The box subnets share one NAT in the home zone, since a zone runs out of capacity far more often than it goes down, and a NAT per zone costs ~$33/month each.
 
-Members can ssh through the company IdP instead of IAM Identity Center: make an OIDC public client (Okta native app, Entra public client) with auth code + PKCE and refresh tokens, redirect URI `http://127.0.0.1:7678/__tesser/oidc/callback`, assignment required, then set `members.issuerUrl` and `members.audience` (the client id); that makes `tesser-user-ssm-access`.
+Members can ssh through the company IdP instead of IAM Identity Center: make an OIDC public client (Okta native app, Entra public client) with auth code + PKCE and refresh tokens, redirect URI `http://127.0.0.1:7678/__tesser/oidc/callback`, assignment required, then set `members.issuerUrl` and `members.audience` (the client id); that makes `tesser-user-ssm`.
 
 An org that is already connected adds only the actuator part of `index.ts`, then runs `tesser cloud connect --actuator tesser-actuator`. Every other setting stays. Leave out `--account`: it swaps in the default role name, which connect refuses while the fleet holds boxes.
 

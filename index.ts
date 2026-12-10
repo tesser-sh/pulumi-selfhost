@@ -403,7 +403,7 @@ const cursorRoleArn =
   oidcAccess('cursor', { issuerUrl: 'https://api.cursor.com', audience: 'sts.amazonaws.com', subjects: [`team_id:${cursorTeamId}`] }, { provider, statements: ssh });
 
 const members = cfg.getObject<{ issuerUrl: string; audience: string }>('members');
-const membersRoleArn = members && oidcAccess('user-ssm-access', { ...members, subjectLike: ['*'] }, { provider, statements: ssh });
+const membersRoleArn = members && oidcAccess('user-ssm', { ...members, subjectLike: ['*'] }, { provider, statements: ssh });
 
 export { accountId };
 export { subnetIds };
