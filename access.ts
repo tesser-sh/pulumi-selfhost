@@ -48,14 +48,13 @@ export function oidcAccess(
     audience: string;
     subjects?: string[];
     subjectLike?: string[];
-    anySubject?: boolean;
     providerArn?: pulumi.Input<string>;
     statements?: pulumi.Input<Statement[]>;
     extraStatements?: Statement[];
   },
   base: { provider: aws.Provider; statements: pulumi.Output<Statement[]> }
 ): pulumi.Output<string> {
-  if (o.subjects === undefined && o.subjectLike === undefined && !o.anySubject) throw new Error(`${name}: set subjects or subjectLike`);
+  if (o.subjects === undefined && o.subjectLike === undefined) throw new Error(`${name}: set subjects or subjectLike`);
   const provider = base.provider;
   const statements = pulumi
     .all([o.statements ?? base.statements, o.extraStatements ?? []])
