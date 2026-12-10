@@ -49,7 +49,6 @@ export function oidcAccess(
     subjects?: string[];
     subjectLike?: string[];
     anySubject?: boolean;
-    maxSessionDuration?: number;
     providerArn?: pulumi.Input<string>;
     statements?: pulumi.Input<Statement[]>;
     extraStatements?: Statement[];
@@ -69,7 +68,7 @@ export function oidcAccess(
     name,
     {
       name: `tesser-${name}`,
-      maxSessionDuration: o.maxSessionDuration ?? 3600,
+      maxSessionDuration: 3600,
       assumeRolePolicy: pulumi.jsonStringify({
         Version: '2012-10-17',
         Statement: [
