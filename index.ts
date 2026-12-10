@@ -402,6 +402,9 @@ const cursorRoleArn =
   cursorTeamId &&
   oidcAccess('cursor', { issuerUrl: 'https://api.cursor.com', audience: 'sts.amazonaws.com', subjects: [`team_id:${cursorTeamId}`] }, { provider, statements: ssh });
 
+const members = cfg.getObject<{ issuerUrl: string; audience: string }>('members');
+const membersRoleArn = members && oidcAccess('user-ssm', { ...members, subjectLike: ['*'] }, { provider, statements: ssh });
+
 export { accountId };
 export { subnetIds };
 export const securityGroupId = sg.id;
@@ -409,5 +412,5 @@ export const instanceProfile = boxProfile.name;
 export const snapshotsBucket = snapshots.bucket;
 export const memberAccessPolicyArn = memberAccess.arn;
 export const hostRoleArn = hostRole.arn;
-export const accessRoleArns = { githubActions: githubActionsRoleArn, cloudAgent: cloudAgentRoleArn, cursor: cursorRoleArn };
-export const connect = pulumi.interpolate`tesser cloud connect --account ${accountId} --actuator ${actuatorRole.name} --region ${region} --subnet ${subnetIds[0]} --sg ${sg.id} --instance-profile ${boxRoleName} --private --snapshots-bucket ${snapshots.bucket} --fleet ${hostRole.arn} --fleet-box-role ${boxRoleName}${parameterStore ? ' --env parameter-store' : ''}`;
+export const accessRoleArns = { githubActions: githubActionsRoleArn, cloudAgent: cloudAgentRoleArn, cursor: cursorRoleArn, members: membersRoleArn };
+export const connect = pulumi.interpolate`tesser cloud connect --account ${accountId} --actuator ${actuatorRole.name} --region ${region} --subnet ${subnetIds[0]} --sg ${sg.id} --instance-profile ${boxRoleName} --private --snapshots-bucket ${snapshots.bucket} --fleet ${hostRole.arn} --fleet-box-role ${boxRoleName}${parameterStore ? ' --env parameter-store' : ''}${members ? pulumi.interpolate` --oidc-issuer ${members.issuerUrl} --oidc-client-id ${members.audience}` : ''}`;
