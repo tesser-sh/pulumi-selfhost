@@ -29,7 +29,7 @@ const cfg = new pulumi.Config();
 const orgId = cfg.require('orgId');
 const imageOwner = cfg.get('imageOwner') ?? '131798513069';
 const parameterStore = cfg.getBoolean('parameterStore') ?? false;
-const tagKeys = cfg.getObject<string[]>('tagKeys') ?? [];
+const tags = cfg.getObject<Record<string, string>>('tags') ?? {};
 const region = aws.config.requireRegion();
 
 const provider = new aws.Provider(
@@ -198,7 +198,7 @@ const boxesPolicy = pulumi.all([accountId, pulumi.all(subnetIds), sg.id]).apply(
           orgId,
           boxRole: boxRoleName,
           image: { owner: imageOwner },
-          tagKeys,
+          tagKeys: Object.keys(tags),
           subnetIds: subnets,
           securityGroupId: group,
         })
@@ -320,7 +320,7 @@ const actuatorConfig = pulumi.jsonStringify({
   fleet: { image: { owner: imageOwner }, instanceProfileArn: hostProfile.arn },
   snapshots: { bucket: snapshots.bucket },
   parameterStore,
-  tags: {},
+  tags,
   limits: { maxInstances: 50, mutationsPerMinute: 300, launchesPerHour: 120 },
 });
 const actuatorTask = new aws.ecs.TaskDefinition(
