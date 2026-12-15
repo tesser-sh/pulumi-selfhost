@@ -171,7 +171,7 @@ export function snapshotsControlPolicy(t: { bucket: string; orgId: string }): Po
     Version: "2012-10-17",
     Statement: [
       { Sid: "ListBucket", Effect: "Allow", Action: "s3:ListBucket", Resource: bucket },
-      { Sid: "DeleteOrgChunks", Effect: "Allow", Action: "s3:DeleteObject", Resource: `${bucket}/${t.orgId}/c/*` },
+      { Sid: "DeleteOrgObjects", Effect: "Allow", Action: "s3:DeleteObject", Resource: `${bucket}/${t.orgId}/*` },
       { Sid: "ReadBucketRecovery", Effect: "Allow", Action: ["s3:GetBucketVersioning", "s3:GetLifecycleConfiguration"], Resource: bucket },
     ],
   };
