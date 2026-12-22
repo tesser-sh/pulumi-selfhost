@@ -14,6 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  actuator-pin:
+    name: actuator pin
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/check-actuator-pin.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   preview:
     name: pulumi preview tesser/dev
     runs-on: ubuntu-24.04
