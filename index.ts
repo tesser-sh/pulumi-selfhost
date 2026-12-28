@@ -9,6 +9,8 @@ import {
   fleetBoxTrustPolicy,
   fleetHostPolicy,
   cloudBoxRoleName,
+  disksBoxPolicy,
+  disksControlPolicy,
   parameterStorePolicies,
   permissionsPolicy,
   snapshotsBoxPolicy,
@@ -140,7 +142,7 @@ new aws.s3.BucketLifecycleConfiguration(
 );
 new aws.s3.BucketPolicy(
   'tesser-snapshots',
-  { bucket: snapshots.id, policy: snapshots.bucket.apply((b) => JSON.stringify(snapshotsBucketPolicy(b))) },
+  { bucket: snapshots.id, policy: snapshots.bucket.apply((b) => JSON.stringify(snapshotsBucketPolicy(b, orgId))) },
   { provider }
 );
 
@@ -249,6 +251,14 @@ const actuatorRole = new aws.iam.Role(
 );
 new aws.iam.RolePolicy('tesser-actuator-boxes', { role: actuatorRole.id, policy: boxesPolicy }, { provider });
 new aws.iam.RolePolicy('tesser-actuator-snapshots', { role: actuatorRole.id, policy: snapshotsPolicy }, { provider });
+const disksPolicy = new aws.iam.RolePolicy(
+  'tesser-actuator-disks',
+  {
+    role: actuatorRole.id,
+    policy: pulumi.all([snapshots.bucket, vpcId]).apply(([bucket, vpc]) => JSON.stringify(disksControlPolicy({ bucket, orgId, region, vpcId: vpc, kmsKey: null }))),
+  },
+  { provider }
+);
 new aws.iam.RolePolicy('tesser-actuator-fleet', { role: actuatorRole.id, policy: fleetPolicy }, { provider });
 const actuatorLog = new aws.cloudwatch.LogGroup('tesser-actuator', { name: '/tesser/actuator', retentionInDays: 365 }, { provider });
 new aws.iam.RolePolicy(
@@ -319,6 +329,7 @@ const actuatorConfig = pulumi.jsonStringify({
   box: { image: { owner: imageOwner }, instanceProfile: boxRoleName },
   fleet: { image: { owner: imageOwner }, instanceProfileArn: hostProfile.arn },
   snapshots: { bucket: snapshots.bucket },
+  signsDisks: true,
   parameterStore,
   tags,
   limits: { maxInstances: 50, mutationsPerMinute: 300, launchesPerHour: 120 },
@@ -355,7 +366,7 @@ const actuatorTask = new aws.ecs.TaskDefinition(
   { provider }
 );
 const actuatorCluster = new aws.ecs.Cluster('tesser-actuator', { name: 'tesser-actuator' }, { provider });
-new aws.ecs.Service(
+const actuator = new aws.ecs.Service(
   'tesser-actuator',
   {
     name: 'actuator',
@@ -369,7 +380,12 @@ new aws.ecs.Service(
     networkConfiguration: { subnets: subnetIds, securityGroups: [actuatorSg.id], assignPublicIp: false },
     waitForSteadyState: true,
   },
-  { provider }
+  { provider, dependsOn: [disksPolicy] }
+);
+new aws.iam.RolePolicy(
+  'tesser-box-disks',
+  { role: boxRole.id, policy: snapshots.bucket.apply((bucket) => JSON.stringify(disksBoxPolicy({ bucket, orgId }))) },
+  { provider, dependsOn: [actuator] }
 );
 
 const ssh = boxSsh({ region, accountId, orgId });
