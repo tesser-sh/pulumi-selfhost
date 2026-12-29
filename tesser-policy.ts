@@ -144,11 +144,12 @@ export function parameterStorePolicies(t: { region: string; accountId: string; o
   return { control: doc("WriteOrgEnv", ["ssm:PutParameter", "ssm:DeleteParameters"]), box: doc("ReadOrgEnv", ["ssm:GetParametersByPath"]) };
 }
 
-export function snapshotsBoxPolicy(t: { bucket: string; orgId: string; region: string; kmsKey: string | null }): PolicyDocument {
+export function snapshotsBoxPolicy(t: { bucket: string; orgId: string; region: string; kmsKey: string | null; disks: boolean }): PolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
       { Sid: "OrgSnapshots", Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: `arn:aws:s3:::${t.bucket}/${t.orgId}/*` },
+      ...(t.disks ? [] : [{ Sid: "OnlyTheActuatorSignsDisks", Effect: "Deny" as const, Action: "s3:*", Resource: disks(t) }]),
       { Sid: "ListOrgSnapshots", Effect: "Allow", Action: "s3:ListBucket", Resource: `arn:aws:s3:::${t.bucket}`, Condition: { StringLike: { "s3:prefix": `${t.orgId}/*` } } },
       ...(t.kmsKey === null
         ? []
@@ -197,10 +198,6 @@ export function disksControlPolicy(t: { bucket: string; orgId: string; region: s
           ]),
     ],
   };
-}
-
-export function disksBoxPolicy(t: { bucket: string; orgId: string }): PolicyDocument {
-  return { Version: "2012-10-17", Statement: [{ Sid: "OnlyTheActuatorSignsDisks", Effect: "Deny", Action: "s3:*", Resource: disks(t) }] };
 }
 
 export const SNAPSHOTS_NONCURRENT_DAYS = 2;

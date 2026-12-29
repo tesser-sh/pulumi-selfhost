@@ -11,6 +11,8 @@ pulumi config set tesser:orgId <org id> && pulumi config set aws:region <region>
 # then run the `connect` output (tesser cloud connect ...)
 ```
 
+`tesser:signsDisks` takes your hosts' rights to encrypted disks away: the actuator signs each read and write instead, and only from inside the VPC. Turn it on once the org is connected (`pulumi config set tesser:signsDisks true && pulumi up`). The hosts lose the rights only after tesser took the new actuator, and an actuator that can't do it fails the update before that. To go back, set it to `false` and run `pulumi up`. Do that before you remove this code or pin an older actuator: until tesser hears `false`, encrypted disks wait for an actuator that signs.
+
 When AWS runs out of fleet hosts in one zone, the fleet launches in the next, and boxes follow it. `azIds` is append-only: a zone's subnet CIDR comes from its place in the list. The box subnets share one NAT in the home zone, since a zone runs out of capacity far more often than it goes down, and a NAT per zone costs ~$33/month each.
 
 Members can ssh through the company IdP instead of IAM Identity Center: make an OIDC public client (Okta native app, Entra public client) with auth code + PKCE and refresh tokens set to rotate after every use, redirect URI `http://127.0.0.1:7678/__tesser/oidc/callback`, assignment required, then set `members.issuerUrl` and `members.audience` (the client id); that makes `tesser-user-ssm`.

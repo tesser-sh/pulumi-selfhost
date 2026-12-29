@@ -9,7 +9,6 @@ import {
   fleetBoxTrustPolicy,
   fleetHostPolicy,
   cloudBoxRoleName,
-  disksBoxPolicy,
   disksControlPolicy,
   parameterStorePolicies,
   permissionsPolicy,
@@ -31,6 +30,7 @@ const cfg = new pulumi.Config();
 const orgId = cfg.require('orgId');
 const imageOwner = cfg.get('imageOwner') ?? '131798513069';
 const parameterStore = cfg.getBoolean('parameterStore') ?? false;
+const signsDisks = cfg.getBoolean('signsDisks') ?? false;
 const tags = cfg.getObject<Record<string, string>>('tags') ?? {};
 const region = aws.config.requireRegion();
 
@@ -176,16 +176,15 @@ new aws.iam.RolePolicy(
   { role: boxRole.id, policy: JSON.stringify(boxIdentityPolicy(`https://${ISSUER_HOST}`)) },
   { provider }
 );
-new aws.iam.RolePolicy(
-  'tesser-box-snapshots',
-  {
-    role: boxRole.id,
-    policy: snapshots.bucket.apply((bucket) =>
-      JSON.stringify(snapshotsBoxPolicy({ bucket, orgId, region, kmsKey: null }))
-    ),
-  },
-  { provider }
-);
+const boxSnapshots = (dependsOn: pulumi.Resource[]) =>
+  new aws.iam.RolePolicy(
+    'tesser-box-snapshots',
+    {
+      role: boxRole.id,
+      policy: snapshots.bucket.apply((bucket) => JSON.stringify(snapshotsBoxPolicy({ bucket, orgId, region, kmsKey: null, disks: !signsDisks }))),
+    },
+    { provider, dependsOn }
+  );
 const boxProfile = new aws.iam.InstanceProfile(
   'tesser-box',
   { name: boxRoleName, role: boxRole.name },
@@ -257,7 +256,7 @@ const disksPolicy = new aws.iam.RolePolicy(
     role: actuatorRole.id,
     policy: pulumi.all([snapshots.bucket, vpcId]).apply(([bucket, vpc]) => JSON.stringify(disksControlPolicy({ bucket, orgId, region, vpcId: vpc, kmsKey: null }))),
   },
-  { provider }
+  { provider, protect: signsDisks }
 );
 new aws.iam.RolePolicy('tesser-actuator-fleet', { role: actuatorRole.id, policy: fleetPolicy }, { provider });
 const actuatorLog = new aws.cloudwatch.LogGroup('tesser-actuator', { name: '/tesser/actuator', retentionInDays: 365 }, { provider });
@@ -329,7 +328,7 @@ const actuatorConfig = pulumi.jsonStringify({
   box: { image: { owner: imageOwner }, instanceProfile: boxRoleName },
   fleet: { image: { owner: imageOwner }, instanceProfileArn: hostProfile.arn },
   snapshots: { bucket: snapshots.bucket },
-  signsDisks: true,
+  signsDisks,
   parameterStore,
   tags,
   limits: { maxInstances: 50, mutationsPerMinute: 300, launchesPerHour: 120 },
@@ -352,6 +351,7 @@ const actuatorTask = new aws.ecs.TaskDefinition(
         essential: true,
         readonlyRootFilesystem: true,
         stopTimeout: 120,
+        ...(signsDisks ? { healthCheck: { command: ['CMD', '/healthy'], interval: 5, timeout: 4, retries: 10, startPeriod: 120 } } : {}),
         environment: [
           { name: 'ACTUATOR_CONFIG', value: actuatorConfig },
           { name: 'AWS_REGION', value: region },
@@ -380,13 +380,9 @@ const actuator = new aws.ecs.Service(
     networkConfiguration: { subnets: subnetIds, securityGroups: [actuatorSg.id], assignPublicIp: false },
     waitForSteadyState: true,
   },
-  { provider, dependsOn: [disksPolicy] }
+  { provider, dependsOn: signsDisks ? [disksPolicy] : [disksPolicy, boxSnapshots([])] }
 );
-new aws.iam.RolePolicy(
-  'tesser-box-disks',
-  { role: boxRole.id, policy: snapshots.bucket.apply((bucket) => JSON.stringify(disksBoxPolicy({ bucket, orgId }))) },
-  { provider, dependsOn: [actuator] }
-);
+if (signsDisks) boxSnapshots([actuator]);
 
 const ssh = boxSsh({ region, accountId, orgId });
 const memberAccess = new aws.iam.Policy(
