@@ -9,6 +9,7 @@ import {
   fleetBoxTrustPolicy,
   fleetHostPolicy,
   cloudBoxRoleName,
+  disksControlPolicy,
   parameterStorePolicies,
   permissionsPolicy,
   snapshotsBoxPolicy,
@@ -29,6 +30,7 @@ const cfg = new pulumi.Config();
 const orgId = cfg.require('orgId');
 const imageOwner = cfg.get('imageOwner') ?? '131798513069';
 const parameterStore = cfg.getBoolean('parameterStore') ?? false;
+const signsDisks = cfg.getBoolean('signsDisks') ?? false;
 const tags = cfg.getObject<Record<string, string>>('tags') ?? {};
 const region = aws.config.requireRegion();
 
@@ -140,7 +142,7 @@ new aws.s3.BucketLifecycleConfiguration(
 );
 new aws.s3.BucketPolicy(
   'tesser-snapshots',
-  { bucket: snapshots.id, policy: snapshots.bucket.apply((b) => JSON.stringify(snapshotsBucketPolicy(b))) },
+  { bucket: snapshots.id, policy: snapshots.bucket.apply((b) => JSON.stringify(snapshotsBucketPolicy(b, orgId))) },
   { provider }
 );
 
@@ -174,16 +176,15 @@ new aws.iam.RolePolicy(
   { role: boxRole.id, policy: JSON.stringify(boxIdentityPolicy(`https://${ISSUER_HOST}`)) },
   { provider }
 );
-new aws.iam.RolePolicy(
-  'tesser-box-snapshots',
-  {
-    role: boxRole.id,
-    policy: snapshots.bucket.apply((bucket) =>
-      JSON.stringify(snapshotsBoxPolicy({ bucket, orgId, region, kmsKey: null }))
-    ),
-  },
-  { provider }
-);
+const boxSnapshots = (dependsOn: pulumi.Resource[]) =>
+  new aws.iam.RolePolicy(
+    'tesser-box-snapshots',
+    {
+      role: boxRole.id,
+      policy: snapshots.bucket.apply((bucket) => JSON.stringify(snapshotsBoxPolicy({ bucket, orgId, region, kmsKey: null, disks: !signsDisks }))),
+    },
+    { provider, dependsOn }
+  );
 const boxProfile = new aws.iam.InstanceProfile(
   'tesser-box',
   { name: boxRoleName, role: boxRole.name },
@@ -249,6 +250,14 @@ const actuatorRole = new aws.iam.Role(
 );
 new aws.iam.RolePolicy('tesser-actuator-boxes', { role: actuatorRole.id, policy: boxesPolicy }, { provider });
 new aws.iam.RolePolicy('tesser-actuator-snapshots', { role: actuatorRole.id, policy: snapshotsPolicy }, { provider });
+const disksPolicy = new aws.iam.RolePolicy(
+  'tesser-actuator-disks',
+  {
+    role: actuatorRole.id,
+    policy: pulumi.all([snapshots.bucket, vpcId]).apply(([bucket, vpc]) => JSON.stringify(disksControlPolicy({ bucket, orgId, region, vpcId: vpc, kmsKey: null }))),
+  },
+  { provider, protect: signsDisks }
+);
 new aws.iam.RolePolicy('tesser-actuator-fleet', { role: actuatorRole.id, policy: fleetPolicy }, { provider });
 const actuatorLog = new aws.cloudwatch.LogGroup('tesser-actuator', { name: '/tesser/actuator', retentionInDays: 365 }, { provider });
 new aws.iam.RolePolicy(
@@ -319,6 +328,7 @@ const actuatorConfig = pulumi.jsonStringify({
   box: { image: { owner: imageOwner }, instanceProfile: boxRoleName },
   fleet: { image: { owner: imageOwner }, instanceProfileArn: hostProfile.arn },
   snapshots: { bucket: snapshots.bucket },
+  signsDisks,
   parameterStore,
   tags,
   limits: { maxInstances: 50, mutationsPerMinute: 300, launchesPerHour: 120 },
@@ -341,6 +351,7 @@ const actuatorTask = new aws.ecs.TaskDefinition(
         essential: true,
         readonlyRootFilesystem: true,
         stopTimeout: 120,
+        ...(signsDisks ? { healthCheck: { command: ['CMD', '/healthy'], interval: 5, timeout: 4, retries: 10, startPeriod: 120 } } : {}),
         environment: [
           { name: 'ACTUATOR_CONFIG', value: actuatorConfig },
           { name: 'AWS_REGION', value: region },
@@ -355,7 +366,7 @@ const actuatorTask = new aws.ecs.TaskDefinition(
   { provider }
 );
 const actuatorCluster = new aws.ecs.Cluster('tesser-actuator', { name: 'tesser-actuator' }, { provider });
-new aws.ecs.Service(
+const actuator = new aws.ecs.Service(
   'tesser-actuator',
   {
     name: 'actuator',
@@ -369,8 +380,9 @@ new aws.ecs.Service(
     networkConfiguration: { subnets: subnetIds, securityGroups: [actuatorSg.id], assignPublicIp: false },
     waitForSteadyState: true,
   },
-  { provider }
+  { provider, dependsOn: signsDisks ? [disksPolicy] : [disksPolicy, boxSnapshots([])] }
 );
+if (signsDisks) boxSnapshots([actuator]);
 
 const ssh = boxSsh({ region, accountId, orgId });
 const memberAccess = new aws.iam.Policy(

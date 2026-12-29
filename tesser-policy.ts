@@ -12,7 +12,7 @@ export const MOVE_VOLUME_TAG_KEYS = ["tesser:managed", "tesser:org", "tesser:box
 
 const isCustomerTagKey = (key: string) => !/^(tesser|aws):/i.test(key) && key !== "Name";
 
-type Statement = { Sid: string; Effect: "Allow"; Action: string | string[]; Resource: string | string[]; Condition?: Record<string, Record<string, string | string[]>> };
+type Statement = { Sid: string; Effect: "Allow" | "Deny"; Action: string | string[]; Resource: string | string[]; Condition?: Record<string, Record<string, string | string[]>> };
 export interface PolicyDocument {
   Version: "2012-10-17";
   Statement: Statement[];
@@ -144,11 +144,12 @@ export function parameterStorePolicies(t: { region: string; accountId: string; o
   return { control: doc("WriteOrgEnv", ["ssm:PutParameter", "ssm:DeleteParameters"]), box: doc("ReadOrgEnv", ["ssm:GetParametersByPath"]) };
 }
 
-export function snapshotsBoxPolicy(t: { bucket: string; orgId: string; region: string; kmsKey: string | null }): PolicyDocument {
+export function snapshotsBoxPolicy(t: { bucket: string; orgId: string; region: string; kmsKey: string | null; disks: boolean }): PolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
       { Sid: "OrgSnapshots", Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: `arn:aws:s3:::${t.bucket}/${t.orgId}/*` },
+      ...(t.disks ? [] : [{ Sid: "OnlyTheActuatorSignsDisks", Effect: "Deny" as const, Action: "s3:*", Resource: disks(t) }]),
       { Sid: "ListOrgSnapshots", Effect: "Allow", Action: "s3:ListBucket", Resource: `arn:aws:s3:::${t.bucket}`, Condition: { StringLike: { "s3:prefix": `${t.orgId}/*` } } },
       ...(t.kmsKey === null
         ? []
@@ -173,6 +174,28 @@ export function snapshotsControlPolicy(t: { bucket: string; orgId: string }): Po
       { Sid: "ListBucket", Effect: "Allow", Action: "s3:ListBucket", Resource: bucket },
       { Sid: "DeleteOrgObjects", Effect: "Allow", Action: "s3:DeleteObject", Resource: `${bucket}/${t.orgId}/*` },
       { Sid: "ReadBucketRecovery", Effect: "Allow", Action: ["s3:GetBucketVersioning", "s3:GetLifecycleConfiguration"], Resource: bucket },
+    ],
+  };
+}
+
+const disks = (t: { bucket: string; orgId: string }) => `arn:aws:s3:::${t.bucket}/${t.orgId}/cas/*`;
+
+export function disksControlPolicy(t: { bucket: string; orgId: string; region: string; vpcId: string; kmsKey: string | null }): PolicyDocument {
+  return {
+    Version: "2012-10-17",
+    Statement: [
+      { Sid: "SignDisksInVpc", Effect: "Allow", Action: ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"], Resource: disks(t), Condition: { StringEquals: { "aws:SourceVpc": t.vpcId } } },
+      ...(t.kmsKey === null
+        ? []
+        : [
+            {
+              Sid: "DisksKey",
+              Effect: "Allow" as const,
+              Action: ["kms:GenerateDataKey", "kms:Decrypt"],
+              Resource: t.kmsKey,
+              Condition: { StringEquals: { "kms:ViaService": `s3.${t.region}.amazonaws.com` } },
+            },
+          ]),
     ],
   };
 }
@@ -264,7 +287,7 @@ export interface BucketPolicyDocument {
   Statement: { Sid: string; Effect: "Deny"; Principal: "*"; Action: string; Resource: string[]; Condition: Record<string, Record<string, string>> }[];
 }
 
-export function snapshotsBucketPolicy(bucket: string): BucketPolicyDocument {
+export function snapshotsBucketPolicy(bucket: string, orgId: string): BucketPolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
@@ -275,6 +298,14 @@ export function snapshotsBucketPolicy(bucket: string): BucketPolicyDocument {
         Action: "s3:*",
         Resource: [`arn:aws:s3:::${bucket}`, `arn:aws:s3:::${bucket}/*`],
         Condition: { Bool: { "aws:SecureTransport": "false" } },
+      },
+      {
+        Sid: "NoDiskOverwrites",
+        Effect: "Deny",
+        Principal: "*",
+        Action: "s3:PutObject",
+        Resource: [disks({ bucket, orgId })],
+        Condition: { Null: { "s3:if-none-match": "true" } },
       },
     ],
   };
